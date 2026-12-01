@@ -1,1 +1,95 @@
-const H=["https://invidious.nerdvpn.de","https://invidious.tiekoetter.com","https://yt.chocolatemoo53.com"];const BAD=/\b(short|shorts|reaction|vlog|tiktok|gameplay|review|prank|compilation|status|hour loop|slowed|reverb)\b/i;const PICKS=[{id:"5ab8J103g5E",videoId:"5ab8J103g5E",title:"BIRDS OF A FEATHER",artist:"Billie Eilish",album:"HIT ME HARD AND SOFT",genre:"Pop",durationSec:210,durationFormatted:"3:30",artwork:"https://i.ytimg.com/vi/5ab8J103g5E/hqdefault.jpg",accentColor:"#0369a1"},{id:"dyRsYk0LyA8",videoId:"dyRsYk0LyA8",title:"Happier Than Ever",artist:"Billie Eilish",album:"Happier Than Ever",genre:"Pop",durationSec:298,durationFormatted:"4:58",artwork:"https://i.ytimg.com/vi/dyRsYk0LyA8/hqdefault.jpg",accentColor:"#b45309"},{id:"pBkHHoOIWP8",videoId:"pBkHHoOIWP8",title:"Sprinter",artist:"Dave & Central Cee",album:"Split Decision",genre:"Hip-Hop",durationSec:229,durationFormatted:"3:49",artwork:"https://i.ytimg.com/vi/pBkHHoOIWP8/hqdefault.jpg",accentColor:"#1db954"},{id:"4NRXx6U8ABQ",videoId:"4NRXx6U8ABQ",title:"Blinding Lights",artist:"The Weeknd",album:"After Hours",genre:"Pop",durationSec:200,durationFormatted:"3:20",artwork:"https://i.ytimg.com/vi/4NRXx6U8ABQ/hqdefault.jpg",accentColor:"#be123c"}];function fmt(s){const t=Math.max(0,Math.floor(Number(s)||0));return Math.floor(t/60)+":"+(t%60<10?"0":"")+(t%60);}function norm(x,g){const id=x.videoId||x.id;const title=String(x.title||"");if(!id||BAD.test(title))return null;const dur=Number(x.lengthSeconds||x.duration||180)||180;if(dur<45||dur>480)return null;if(/y2mate|REC-|mix|loop|hour|compilation/i.test(title))return null;const artist=String(x.author||x.channelTitle||"").replace(/\s*-\s*Topic$/i,"").trim()||"Artist";return{id:String(id),videoId:String(id),title,artist,album:g,genre:g,durationSec:dur,durationFormatted:fmt(dur),artwork:"https://i.ytimg.com/vi/"+id+"/hqdefault.jpg",accentColor:"#1db954"};}async function yt(p){for(let i=0;i<H.length;i++){try{const c=new AbortController();const tm=setTimeout(()=>c.abort(),4000);const r=await fetch(H[i]+p,{signal:c.signal});clearTimeout(tm);if(r&&r.ok){const d=await r.json();if(Array.isArray(d)&&d.length)return d;}}catch(e){}}return null;}export async function fetchTrendingTracks(g="All"){const q=g==="All"?"Billie Eilish Central Cee The Weeknd official audio":g+" official audio";const d=await yt("/api/v1/search?q="+encodeURIComponent(q)+"&type=video");const out=(d||[]).map(x=>norm(x,g)).filter(Boolean);return out.length?[...PICKS,...out].slice(0,20):PICKS;}export async function searchTracks(q){const t=String(q||"").trim();if(!t)return[];const d=await yt("/api/v1/search?q="+encodeURIComponent(t+" official audio")+"&type=video");const out=(d||[]).map(x=>norm(x,"Search")).filter(Boolean);return out.length?out.slice(0,20):PICKS.filter(x=>x.title.toLowerCase().includes(t.toLowerCase())||x.artist.toLowerCase().includes(t.toLowerCase()));}export async function fetchSearchSuggestions(q){const t=String(q||"").trim();if(!t)return[];const hit=PICKS.filter(x=>x.title.toLowerCase().includes(t.toLowerCase())||x.artist.toLowerCase().includes(t.toLowerCase())).map(x=>x.title+" - "+x.artist);return[...new Set([...hit,t+" official audio",t+" lyrics"])].slice(0,6);}export const SEARCH_CATEGORIES=[{id:"Pop",title:"Pop",color:"#8d67ab",query:"Billie Eilish The Weeknd official audio"},{id:"Hip-Hop",title:"Hip-Hop",color:"#ba5d07",query:"Central Cee Drake official audio"},{id:"Afro",title:"Afro",color:"#1e3264",query:"afrobeats official audio"},{id:"Chill",title:"Chill",color:"#477d95",query:"chill music official audio"}];export const BROWSE_CATEGORIES=SEARCH_CATEGORIES;
+const HOSTS = [
+  "https://invidious.nerdvpn.de",
+  "https://invidious.tiekoetter.com",
+  "https://yt.chocolatemoo53.com"
+];
+
+const JUNK = /\b(short|shorts|reaction|vlog|tiktok|gameplay|review|prank|compilation|status|hour loop|slowed|reverb|y2mate|rec-)\b/i;
+
+function fmt(sec = 0) {
+  const t = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(t / 60);
+  const s = t % 60;
+  return `${m}:${s < 10 ? "0" : ""}${s}`;
+}
+
+function norm(item, genre = "Music") {
+  const id = item.videoId || item.id;
+  if (!id) return null;
+  const title = String(item.title || "").trim();
+  if (!title || JUNK.test(title)) return null;
+  const dur = Number(item.lengthSeconds || item.duration || 180) || 180;
+  if (dur < 45 || dur > 480) return null;
+  const rawArtist = String(item.author || item.channelTitle || "")
+    .replace(/\s*-\s*Topic$/i, "")
+    .replace(/\bVEVO$/i, "")
+    .trim();
+  const artist = rawArtist || (title.includes(" - ") ? title.split(" - ")[0].trim() : "Artist");
+  return {
+    id: String(id),
+    videoId: String(id),
+    title,
+    artist,
+    album: genre,
+    genre,
+    durationSec: dur,
+    durationFormatted: fmt(dur),
+    artwork: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+    accentColor: "#1db954"
+  };
+}
+
+async function queryYt(path) {
+  for (let i = 0; i < HOSTS.length; i++) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 4500);
+      const res = await fetch(`${HOSTS[i]}${path}`, { signal: ctrl.signal });
+      clearTimeout(timer);
+      if (res && res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data) && data.length) return data;
+      }
+    } catch (_) {}
+  }
+  return [];
+}
+
+export async function fetchTrendingTracks(genre = "All") {
+  const q = genre === "All" ? "official audio hits music" : `${genre} official audio`;
+  const raw = await queryYt(`/api/v1/search?q=${encodeURIComponent(q)}&type=video`);
+  return raw.map((x) => norm(x, genre)).filter(Boolean).slice(0, 24);
+}
+
+export async function searchTracks(query) {
+  const q = String(query || "").trim();
+  if (!q) return [];
+  const raw = await queryYt(`/api/v1/search?q=${encodeURIComponent(`${q} song official audio`)}&type=video`);
+  return raw.map((x) => norm(x, "Song")).filter(Boolean).slice(0, 24);
+}
+
+export async function fetchSearchSuggestions(partial) {
+  const q = String(partial || "").trim();
+  if (!q) return [];
+  for (let i = 0; i < HOSTS.length; i++) {
+    try {
+      const res = await fetch(`${HOSTS[i]}/api/v1/search/suggestions?q=${encodeURIComponent(q)}`);
+      if (res && res.ok) {
+        const json = await res.json();
+        if (json && Array.isArray(json.suggestions)) {
+          return json.suggestions.filter((s) => !JUNK.test(s)).slice(0, 6);
+        }
+      }
+    } catch (_) {}
+  }
+  return [`${q} official audio`, `${q} song`, `${q} lyrics`];
+}
+
+export const SEARCH_CATEGORIES = [
+  { id: "Pop", title: "Pop", color: "#8d67ab", query: "pop hits official audio" },
+  { id: "Hip-Hop", title: "Hip-Hop", color: "#ba5d07", query: "hip hop rap official audio" },
+  { id: "Afro", title: "Afro", color: "#1e3264", query: "afrobeats official audio" },
+  { id: "R&B", title: "R&B", color: "#dc148c", query: "r&b official audio" }
+];
+
+export const BROWSE_CATEGORIES = SEARCH_CATEGORIES;
