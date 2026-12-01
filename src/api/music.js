@@ -1,10 +1,15 @@
-const HOSTS = [
+const PROXIES = [
+  (u) => `https://corsproxy.io/?${encodeURIComponent(u)}`,
+  (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`
+];
+
+const YT_HOSTS = [
   "https://invidious.nerdvpn.de",
   "https://invidious.tiekoetter.com",
   "https://yt.chocolatemoo53.com"
 ];
 
-const JUNK = /\b(short|shorts|reaction|vlog|tiktok|gameplay|review|prank|compilation|status|hour loop|slowed|reverb|y2mate|rec-)\b/i;
+const VIDEO_CACHE = new Map();
 
 function fmt(sec = 0) {
   const t = Math.max(0, Math.floor(Number(sec) || 0));
@@ -13,83 +18,114 @@ function fmt(sec = 0) {
   return `${m}:${s < 10 ? "0" : ""}${s}`;
 }
 
-function norm(item, genre = "Music") {
-  const id = item.videoId || item.id;
-  if (!id) return null;
-  const title = String(item.title || "").trim();
-  if (!title || JUNK.test(title)) return null;
-  const dur = Number(item.lengthSeconds || item.duration || 180) || 180;
-  if (dur < 45 || dur > 480) return null;
-  const rawArtist = String(item.author || item.channelTitle || "")
-    .replace(/\s*-\s*Topic$/i, "")
-    .replace(/\bVEVO$/i, "")
-    .trim();
-  const artist = rawArtist || (title.includes(" - ") ? title.split(" - ")[0].trim() : "Artist");
+async function fetchJson(url) {
+  for (let i = 0; i < PROXIES.length; i++) {
+    try {
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), 5000);
+      const res = await fetch(PROXIES[i](url), { signal: ctrl.signal });
+      clearTimeout(tm);
+      if (res && res.ok) {
+        const data = await res.json();
+        if (data) return data;
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+function mapTrack(t, fallbackGenre = "Music") {
+  if (!t || !t.id || !t.title) return null;
+  const artist = (t.artist && t.artist.name) || "Artist";
+  const album = (t.album && t.album.title) || fallbackGenre;
+  const artwork =
+    (t.album && (t.album.cover_big || t.album.cover_medium || t.album.cover)) ||
+    (t.artist && (t.artist.picture_big || t.artist.picture_medium)) ||
+    "";
+  const dur = Number(t.duration) || 180;
   return {
-    id: String(id),
-    videoId: String(id),
-    title,
-    artist,
-    album: genre,
-    genre,
+    id: String(t.id),
+    videoId: VIDEO_CACHE.get(String(t.id)) || "",
+    title: String(t.title),
+    artist: String(artist),
+    album: String(album),
+    genre: fallbackGenre,
     durationSec: dur,
     durationFormatted: fmt(dur),
-    artwork: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+    artwork,
+    previewUrl: t.preview || "",
     accentColor: "#1db954"
   };
 }
 
-async function queryYt(path) {
-  for (let i = 0; i < HOSTS.length; i++) {
+export async function resolveYouTubeId(track) {
+  if (!track) return "";
+  if (track.videoId) return track.videoId;
+  const key = String(track.id);
+  if (VIDEO_CACHE.has(key)) return VIDEO_CACHE.get(key);
+  const q = `${track.title} ${track.artist} official audio`;
+  for (let i = 0; i < YT_HOSTS.length; i++) {
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 4500);
-      const res = await fetch(`${HOSTS[i]}${path}`, { signal: ctrl.signal });
-      clearTimeout(timer);
+      const tm = setTimeout(() => ctrl.abort(), 4500);
+      const res = await fetch(
+        `${YT_HOSTS[i]}/api/v1/search?q=${encodeURIComponent(q)}&type=video`,
+        { signal: ctrl.signal }
+      );
+      clearTimeout(tm);
       if (res && res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data) && data.length) return data;
+        const list = await res.json();
+        const hit = Array.isArray(list)
+          ? list.find((v) => v && v.videoId && (!v.lengthSeconds || (v.lengthSeconds >= 45 && v.lengthSeconds <= 540)))
+          : null;
+        if (hit && hit.videoId) {
+          VIDEO_CACHE.set(key, hit.videoId);
+          track.videoId = hit.videoId;
+          return hit.videoId;
+        }
       }
     } catch (_) {}
   }
-  return [];
+  return "";
 }
 
 export async function fetchTrendingTracks(genre = "All") {
-  const q = genre === "All" ? "official audio hits music" : `${genre} official audio`;
-  const raw = await queryYt(`/api/v1/search?q=${encodeURIComponent(q)}&type=video`);
-  return raw.map((x) => norm(x, genre)).filter(Boolean).slice(0, 24);
+  const endpoint =
+    genre === "All"
+      ? "https://api.deezer.com/chart/0/tracks?limit=24"
+      : `https://api.deezer.com/search?q=${encodeURIComponent(genre)}&limit=24`;
+  const json = await fetchJson(endpoint);
+  const rows = (json && (json.data || (json.tracks && json.tracks.data))) || [];
+  return rows.map((x) => mapTrack(x, genre === "All" ? "Trending" : genre)).filter(Boolean);
 }
 
 export async function searchTracks(query) {
   const q = String(query || "").trim();
   if (!q) return [];
-  const raw = await queryYt(`/api/v1/search?q=${encodeURIComponent(`${q} song official audio`)}&type=video`);
-  return raw.map((x) => norm(x, "Song")).filter(Boolean).slice(0, 24);
+  const json = await fetchJson(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=24`);
+  const rows = (json && json.data) || [];
+  return rows.map((x) => mapTrack(x, "Song")).filter(Boolean);
 }
 
 export async function fetchSearchSuggestions(partial) {
   const q = String(partial || "").trim();
   if (!q) return [];
-  for (let i = 0; i < HOSTS.length; i++) {
-    try {
-      const res = await fetch(`${HOSTS[i]}/api/v1/search/suggestions?q=${encodeURIComponent(q)}`);
-      if (res && res.ok) {
-        const json = await res.json();
-        if (json && Array.isArray(json.suggestions)) {
-          return json.suggestions.filter((s) => !JUNK.test(s)).slice(0, 6);
-        }
-      }
-    } catch (_) {}
+  const json = await fetchJson(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=8`);
+  const rows = (json && json.data) || [];
+  const out = [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (r && r.artist && r.artist.name) out.push(r.artist.name);
+    if (r && r.title && r.artist && r.artist.name) out.push(`${r.title} - ${r.artist.name}`);
   }
-  return [`${q} official audio`, `${q} song`, `${q} lyrics`];
+  return [...new Set(out)].slice(0, 7);
 }
 
 export const SEARCH_CATEGORIES = [
-  { id: "Pop", title: "Pop", color: "#8d67ab", query: "pop hits official audio" },
-  { id: "Hip-Hop", title: "Hip-Hop", color: "#ba5d07", query: "hip hop rap official audio" },
-  { id: "Afro", title: "Afro", color: "#1e3264", query: "afrobeats official audio" },
-  { id: "R&B", title: "R&B", color: "#dc148c", query: "r&b official audio" }
+  { id: "Pop", title: "Pop", color: "#8d67ab", query: "Billie Eilish" },
+  { id: "Hip-Hop", title: "Hip-Hop", color: "#ba5d07", query: "Central Cee" },
+  { id: "Afro", title: "Afro", color: "#1e3264", query: "Afrobeats" },
+  { id: "R&B", title: "R&B", color: "#dc148c", query: "The Weeknd" }
 ];
 
 export const BROWSE_CATEGORIES = SEARCH_CATEGORIES;
