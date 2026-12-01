@@ -10,6 +10,7 @@ const STORAGE_LIKED = 'spotify_by_wesley_liked_v1';
 const STORAGE_PLAYLISTS = 'spotify_by_wesley_playlists_v1';
 
 export default function App() {
+  const playerRef = useRef(null);
   const audioRef = useRef(null);
 
   const [activeView, setActiveView] = useState('home');
