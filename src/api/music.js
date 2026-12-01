@@ -1,8 +1,3 @@
-const PROXIES = [
-  (u) => `https://corsproxy.io/?${encodeURIComponent(u)}`,
-  (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`
-];
-
 const YT_HOSTS = [
   "https://invidious.nerdvpn.de",
   "https://invidious.tiekoetter.com",
@@ -18,23 +13,37 @@ function fmt(sec = 0) {
   return `${m}:${s < 10 ? "0" : ""}${s}`;
 }
 
-async function fetchJson(url) {
-  for (let i = 0; i < PROXIES.length; i++) {
-    try {
-      const ctrl = new AbortController();
-      const tm = setTimeout(() => ctrl.abort(), 5000);
-      const res = await fetch(PROXIES[i](url), { signal: ctrl.signal });
-      clearTimeout(tm);
-      if (res && res.ok) {
-        const data = await res.json();
-        if (data) return data;
-      }
-    } catch (_) {}
-  }
-  return null;
+function deezerJsonp(url) {
+  return new Promise((resolve) => {
+    const cb = `__dz_${Date.now()}_${Math.floor(Math.random() * 100000)}`;
+    const script = document.createElement("script");
+    const timer = setTimeout(() => {
+      cleanup();
+      resolve(null);
+    }, 5000);
+
+    function cleanup() {
+      clearTimeout(timer);
+      delete window[cb];
+      if (script.parentNode) script.parentNode.removeChild(script);
+    }
+
+    window[cb] = (data) => {
+      cleanup();
+      resolve(data);
+    };
+
+    const sep = url.includes("?") ? "&" : "?";
+    script.src = `${url}${sep}output=jsonp&callback=${cb}`;
+    script.onerror = () => {
+      cleanup();
+      resolve(null);
+    };
+    document.body.appendChild(script);
+  });
 }
 
-function mapTrack(t, fallbackGenre = "Music") {
+function mapDeezer(t, fallbackGenre = "Music") {
   if (!t || !t.id || !t.title) return null;
   const artist = (t.artist && t.artist.name) || "Artist";
   const album = (t.album && t.album.title) || fallbackGenre;
@@ -56,6 +65,39 @@ function mapTrack(t, fallbackGenre = "Music") {
     previewUrl: t.preview || "",
     accentColor: "#1db954"
   };
+}
+
+function mapItunes(t, fallbackGenre = "Music") {
+  if (!t || !t.trackId || !t.trackName) return null;
+  const dur = Math.max(30, Math.round((Number(t.trackTimeMillis) || 180000) / 1000));
+  const artwork = String(t.artworkUrl100 || "").replace("100x100bb", "600x600bb");
+  return {
+    id: `it-${t.trackId}`,
+    videoId: VIDEO_CACHE.get(`it-${t.trackId}`) || "",
+    title: String(t.trackName),
+    artist: String(t.artistName || "Artist"),
+    album: String(t.collectionName || fallbackGenre),
+    genre: String(t.primaryGenreName || fallbackGenre),
+    durationSec: dur,
+    durationFormatted: fmt(dur),
+    artwork,
+    previewUrl: t.previewUrl || "",
+    accentColor: "#1db954"
+  };
+}
+
+async function searchBackup(term, genre = "Song") {
+  try {
+    const res = await fetch(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=24`
+    );
+    if (!res.ok) return [];
+    const json = await res.json();
+    const rows = (json && json.results) || [];
+    return rows.map((x) => mapItunes(x, genre)).filter(Boolean);
+  } catch (_) {
+    return [];
+  }
 }
 
 export async function resolveYouTubeId(track) {
@@ -94,29 +136,32 @@ export async function fetchTrendingTracks(genre = "All") {
     genre === "All"
       ? "https://api.deezer.com/chart/0/tracks?limit=24"
       : `https://api.deezer.com/search?q=${encodeURIComponent(genre)}&limit=24`;
-  const json = await fetchJson(endpoint);
+  const json = await deezerJsonp(endpoint);
   const rows = (json && (json.data || (json.tracks && json.tracks.data))) || [];
-  return rows.map((x) => mapTrack(x, genre === "All" ? "Trending" : genre)).filter(Boolean);
+  const mapped = rows.map((x) => mapDeezer(x, genre === "All" ? "Trending" : genre)).filter(Boolean);
+  if (mapped.length) return mapped;
+  return searchBackup(genre === "All" ? "Billie Eilish The Weeknd Central Cee" : genre, genre);
 }
 
 export async function searchTracks(query) {
   const q = String(query || "").trim();
   if (!q) return [];
-  const json = await fetchJson(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=24`);
+  const json = await deezerJsonp(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=24`);
   const rows = (json && json.data) || [];
-  return rows.map((x) => mapTrack(x, "Song")).filter(Boolean);
+  const mapped = rows.map((x) => mapDeezer(x, "Song")).filter(Boolean);
+  if (mapped.length) return mapped;
+  return searchBackup(q, "Song");
 }
 
 export async function fetchSearchSuggestions(partial) {
   const q = String(partial || "").trim();
   if (!q) return [];
-  const json = await fetchJson(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=8`);
-  const rows = (json && json.data) || [];
+  const tracks = await searchTracks(q);
   const out = [];
-  for (let i = 0; i < rows.length; i++) {
-    const r = rows[i];
-    if (r && r.artist && r.artist.name) out.push(r.artist.name);
-    if (r && r.title && r.artist && r.artist.name) out.push(`${r.title} - ${r.artist.name}`);
+  for (let i = 0; i < tracks.length; i++) {
+    const r = tracks[i];
+    if (r.artist) out.push(r.artist);
+    if (r.title && r.artist) out.push(`${r.title} - ${r.artist}`);
   }
   return [...new Set(out)].slice(0, 7);
 }
