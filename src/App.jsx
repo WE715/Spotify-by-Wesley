@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import {useRef} from "react";
+import React, { useRef, useState, useEffect, useRef, useCallback } from 'react';
 import Sidebar from './components/Sidebar';
 import MobileNav from './components/MobileNav';
 import MainView from './components/MainView';
@@ -9,7 +10,7 @@ import { fetchTrendingTracks, searchTracks } from './api/music';
 const STORAGE_LIKED = 'spotify_by_wesley_liked_v1';
 const STORAGE_PLAYLISTS = 'spotify_by_wesley_playlists_v1';
 
-export default function App() {
+function App() {
   const playerRef = useRef(null);
   const audioRef = useRef(null);
 
@@ -370,3 +371,5 @@ export default function App() {
     </div>
   );
 }
+
+export default function SafeApp(p){window.playerRef=window.playerRef||{current:null};return <App {...p}/>;}
