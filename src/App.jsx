@@ -129,7 +129,7 @@ export default function App() {
       audio.load();
     }
 
-    const p=ytPlayerRef.current; if(isPlaying){ setIsPlaying(false); if(p&&typeof p.pauseVideo==="function") p.pauseVideo(); }else{ setIsPlaying(true); if(p&&typeof p.playVideo==="function"){ const st=typeof p.getPlayerState==="function"?p.getPlayerState():-1; if(st===-1||st===5) p.loadVideoById(currentTrack.videoId||currentTrack.id); p.playVideo(); } }
+    const p=playerRef.current; if(isPlaying){ setIsPlaying(false); if(p&&typeof p.pauseVideo==="function") p.pauseVideo(); }else{ setIsPlaying(true); if(p&&typeof p.playVideo==="function"){ const st=typeof p.getPlayerState==="function"?p.getPlayerState():-1; if(st===-1||st===5) p.loadVideoById(currentTrack.videoId||currentTrack.id); p.playVideo(); } }
   }, [currentTrack, isPlaying]);
 
   useEffect(() => {
