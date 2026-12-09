@@ -235,3 +235,7 @@ export const BROWSE_CATEGORIES = [
   { id: "drill", title: "Drill", color: "#477d95", query: "UK Drill" },
   { id: "chill", title: "Chill", color: "#27856a", query: "Chill" }
 ];
+
+export function getInstantFeaturedTracks(filter = "All") {
+  return typeof FEATURED_TRACKS !== "undefined" ? FEATURED_TRACKS : [];
+}

@@ -9,13 +9,15 @@ export default class ErrorBoundary extends React.Component {
   static getDerivedStateFromError(error) {
     return {
       hasError: true,
-      message: error?.message || "Unexpected playback or interface error."
+      message: error?.message || "Something went wrong rendering the player."
     };
   }
 
-  handleReset = () => {
-    this.setState({ hasError: false, message: "" });
-  };
+  componentDidCatch(error, info) {
+    if (typeof this.props.onError === "function") {
+      this.props.onError(error, info);
+    }
+  }
 
   render() {
     if (this.state.hasError) {
@@ -23,53 +25,36 @@ export default class ErrorBoundary extends React.Component {
         <div
           style={{
             minHeight: "100vh",
-            backgroundColor: "#121212",
+            background: "#121212",
             color: "#FFFFFF",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
+            display: "grid",
+            placeItems: "center",
             padding: "24px",
-            textAlign: "center",
-            fontFamily: "system-ui, -apple-system, sans-serif"
+            textAlign: "center"
           }}
         >
-          <div
-            style={{
-              maxWidth: "420px",
-              backgroundColor: "#181818",
-              border: "1px solid #282828",
-              borderRadius: "16px",
-              padding: "28px 24px"
-            }}
-          >
-            <h2 style={{ margin: "0 0 10px", fontSize: "20px" }}>
-              Spotify by Wesley
-            </h2>
-            <p style={{ margin: "0 0 18px", color: "#B3B3B3", fontSize: "14px", lineHeight: 1.5 }}>
-              Something interrupted the player view ({this.state.message}).
-            </p>
+          <div>
+            <h2 style={{ margin: "0 0 8px" }}>Player recovery</h2>
+            <p style={{ color: "#B3B3B3", margin: "0 0 16px" }}>{this.state.message}</p>
             <button
               type="button"
-              onClick={this.handleReset}
+              onClick={() => this.setState({ hasError: false, message: "" })}
               style={{
-                backgroundColor: "#1DB954",
+                background: "#1DB954",
                 color: "#000000",
                 border: "none",
                 borderRadius: "999px",
-                padding: "10px 22px",
+                padding: "10px 18px",
                 fontWeight: 700,
-                fontSize: "14px",
                 cursor: "pointer"
               }}
             >
-              Reload Player
+              Reload View
             </button>
           </div>
         </div>
       );
     }
-
     return this.props.children;
   }
 }

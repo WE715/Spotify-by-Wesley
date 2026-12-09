@@ -6,6 +6,7 @@ import {
   fetchFeaturedTracks,
   fetchTypeaheadSuggestions,
   formatDuration,
+  getInstantFeaturedTracks,
   searchCatalogTracks
 } from "./api/catalog";
 import {
@@ -33,17 +34,17 @@ function SpotifyByWesleyShell() {
   const [recentSearches, setRecentSearches] = useState(initialPersisted.recentSearches);
 
   const [playback, setPlayback] = useState(INITIAL_PLAYBACK_STATE);
-  const [activeView, setActiveView] = useState("home"); // "home" | "search" | "library" | "playlist"
+  const [activeView, setActiveView] = useState("home");
   const [selectedPlaylistId, setSelectedPlaylistId] = useState(
     initialPersisted.playlists[0]?.id || "pl-daily-mix-1"
   );
-  const [feedFilter, setFeedFilter] = useState("All"); // "All" | "Music" | "Podcasts"
+  const [feedFilter, setFeedFilter] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [suggestions, setSuggestions] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [searchResults, setSearchResults] = useState([]);
   const [isSearching, setIsSearching] = useState(false);
-  const [featuredTracks, setFeaturedTracks] = useState([]);
+  const [featuredTracks, setFeaturedTracks] = useState(() => getInstantFeaturedTracks("All"));
   const [showRightPanel, setShowRightPanel] = useState(true);
   const [mobileFullPlayerOpen, setMobileFullPlayerOpen] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState("");
@@ -51,9 +52,14 @@ function SpotifyByWesleyShell() {
   const searchDebounceRef = useRef(null);
 
   useEffect(() => {
+    setFeaturedTracks((prev) =>
+      prev.length > 0 ? prev : getInstantFeaturedTracks(feedFilter)
+    );
     let active = true;
     fetchFeaturedTracks(feedFilter, 16).then((items) => {
-      if (active) setFeaturedTracks(items);
+      if (active && Array.isArray(items) && items.length > 0) {
+        setFeaturedTracks(items);
+      }
     });
     return () => {
       active = false;
@@ -600,7 +606,6 @@ function SpotifyByWesleyShell() {
         }
       />
 
-      {/* DESKTOP 3-ZONE SHELL + 90PX BOTTOM BAR */}
       <div className={`sbw-desktop-shell ${showRightPanel ? "" : "no-right"}`}>
         <header className="sbw-top-bar">
           <div className="sbw-brand-group">
@@ -925,7 +930,6 @@ function SpotifyByWesleyShell() {
         </footer>
       </div>
 
-      {/* MOBILE LAYOUT */}
       <div className="sbw-mobile-shell">
         <div className="sbw-mobile-header">
           <button
